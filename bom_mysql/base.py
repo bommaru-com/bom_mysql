@@ -50,6 +50,24 @@ def base_function() -> str:
 '''
 BACKOFF_MAX_TIME = 10
 
+# 로그에 값이 그대로 남으면 안 되는 설정 키 (이름에 아래 문자열이 포함되면 마스킹)
+_SENSITIVE_KEY_PARTS = ("pass", "pwd", "secret", "token")
+_MASK = "***"
+
+
+def mask_conf(conf):
+    """접속 설정 dict 를 로그용으로 복사하면서 비밀번호 계열 값을 마스킹한다.
+
+    원본 dict 는 수정하지 않는다. 비어 있는 값은 그대로 둬서 "설정 누락"을 로그로 구분할 수 있다.
+    """
+    masked = {}
+    for key, value in conf.items():
+        if value and any(part in str(key).lower() for part in _SENSITIVE_KEY_PARTS):
+            masked[key] = _MASK
+        else:
+            masked[key] = value
+    return masked
+
 
 class MysqlConnect(object):
 
@@ -79,7 +97,7 @@ class MysqlConnect(object):
         conf = copy.deepcopy(conf)
         self.conf = conf
 
-        logger.debug(conf)
+        logger.debug(mask_conf(conf))
 
         if not version2:
             if conf["tunnel"]:
