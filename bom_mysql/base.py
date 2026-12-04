@@ -125,6 +125,7 @@ class MysqlConnect(object):
             self.cursor = self.conn.cursor(pymysql.cursors.DictCursor)
             logger.debug("mysql connection open")
 
+        atexit.unregister(self.cleanup)  # __call__로 다시 초기화해도 한 번만 등록
         atexit.register(self.cleanup)
 
     def __call__(self):
@@ -159,15 +160,29 @@ class MysqlConnect(object):
         self.cursor = self.conn.cursor(pymysql.cursors.DictCursor)
         logger.debug("mysql connection open - version2")
 
+        atexit.unregister(self.cleanup)  # cleanup 뒤 다시 connect해도 종료 때 닫히도록
+        atexit.register(self.cleanup)
+
         return self
 
     def cleanup(self):
-        """db close, tunnel stop"""
-        logger.debug("mysql connection close")
-        self.cursor.close()
-        self.conn.close()
+        """db close, tunnel stop
 
-        if self.tunnel:
+        여러 번 불려도 안전하다. 앱이 먼저 닫은 뒤 프로세스 종료 때 atexit로 다시 불려도
+        "Already closed" 오류를 내지 않고, 닫은 뒤에는 atexit 등록을 풀어 객체를 붙잡지 않는다.
+        """
+        atexit.unregister(self.cleanup)
+
+        if self.conn is not None and self.conn.open:
+            logger.debug("mysql connection close")
+            try:
+                if self.cursor is not None:
+                    self.cursor.close()
+                self.conn.close()
+            except pymysql.err.Error:
+                pass
+
+        if self.tunnel is not None and getattr(self.tunnel, "is_active", True):
             logger.debug("tunneling stop")
             self.tunnel.stop()
 
